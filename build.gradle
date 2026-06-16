@@ -1,0 +1,126 @@
+plugins {
+    id("scala")
+    id("java")
+    id("idea")
+    id("application")
+    id("com.gradleup.shadow") version "9.4.2"
+}
+
+group = project.property("group")
+version = project.property("version")
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+application {
+    mainClass = "com.sokima.phoenix.jobdeployment.Launcher"
+}
+
+repositories {
+    mavenCentral()
+    mavenLocal()
+}
+
+dependencies {
+    implementation("org.scala-lang:scala-library:$scala_version")
+
+    implementation("org.typelevel:cats-effect$scala_suffix:$cats_effect_version")
+
+    implementation("org.http4s:http4s-dsl$scala_suffix:$http4s_version")
+    implementation("org.http4s:http4s-ember-server$scala_suffix:$http4s_version")
+    implementation("org.http4s:http4s-ember-client$scala_suffix:$http4s_version")
+    implementation("org.http4s:http4s-circe$scala_suffix:$http4s_version")
+
+    implementation("io.circe:circe-generic$scala_suffix:$circe_version")
+    implementation("io.circe:circe-parser$scala_suffix:$circe_version")
+
+    implementation("com.github.pureconfig:pureconfig$scala_suffix:$pureconfig_version")
+    implementation("com.github.pureconfig:pureconfig-cats-effect$scala_suffix:$pureconfig_version")
+
+    implementation("org.tpolecat:doobie-core$scala_suffix:$doobie_version")
+    implementation("org.tpolecat:doobie-postgres$scala_suffix:$doobie_version")
+    implementation("org.tpolecat:doobie-postgres-circe$scala_suffix:$doobie_version")
+    implementation("org.tpolecat:doobie-hikari$scala_suffix:$doobie_version")
+    implementation("org.postgresql:postgresql:$postgres_driver_version")
+    implementation("org.flywaydb:flyway-core:$flyway_version")
+    implementation("org.flywaydb:flyway-database-postgresql:$flyway_version")
+
+    implementation("org.slf4j:slf4j-api:$slf4j_version")
+    implementation("ch.qos.logback:logback-classic:$logback_version")
+
+    testImplementation("org.scalatest:scalatest$scala_suffix:$scala_test_version")
+    testImplementation("org.junit.platform:junit-platform-launcher:$junit_platform_version")
+    testRuntimeOnly("org.junit.platform:junit-platform-engine:$junit_platform_version")
+    testRuntimeOnly("org.scalatestplus:junit-5-11$scala_suffix:$junit5_version")
+    testImplementation("org.scalamock:scalamock$scala_suffix:$scala_mock_version")
+    testImplementation("org.typelevel:cats-effect-testkit$scala_suffix:$cats_effect_version")
+}
+
+test {
+    useJUnitPlatform {
+        includeEngines("scalatest")
+    }
+}
+
+tasks.withType(ScalaCompile).configureEach {
+    scalaCompileOptions.additionalParameters = [
+        "-deprecation",
+        "-feature",
+        "-unchecked"
+    ]
+}
+
+tasks.named("shadowJar") {
+    archiveClassifier = "all"
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    includeEmptyDirs = false
+    mergeServiceFiles()
+
+    filesMatching("META-INF/services/**") {
+        duplicatesStrategy = DuplicatesStrategy.INCLUDE
+    }
+
+    manifest {
+        attributes("Main-Class": application.mainClass.get())
+    }
+}
+
+tasks.register("buildImageWithBuildx", Exec) {
+    group = "docker"
+    description = "Builds and pushes a linux/amd64 Docker image using buildx."
+
+    dependsOn(tasks.named("test"))
+    dependsOn(tasks.named("shadowJar"))
+
+    doFirst {
+        def awsAccount = project.findProperty("aws_account") ?: System.getenv("AWS_ACCOUNT_ID")
+        def awsRegion = project.findProperty("aws_region") ?: System.getenv("AWS_REGION")
+        def imageTag = project.findProperty("minorVersion") ?: project.version
+
+        if (!awsAccount) {
+            throw new GradleException("Missing aws_account project property or AWS_ACCOUNT_ID environment variable.")
+        }
+        if (!awsRegion) {
+            throw new GradleException("Missing aws_region project property or AWS_REGION environment variable.")
+        }
+
+        def remoteImage = "${awsAccount}.dkr.ecr.${awsRegion}.amazonaws.com/phoenix/job-deployment-service:${imageTag}"
+
+        commandLine(
+            "docker", "buildx", "build",
+            "--platform=linux/amd64",
+            "--tag=${remoteImage}",
+            "--push",
+            "."
+        )
+    }
+}
+
+tasks.register("triggerCI") {
+    group = "build"
+    description = "Runs tests, builds the shadow jar, and publishes the Docker image."
+
+    dependsOn(tasks.named("buildImageWithBuildx"))
+}

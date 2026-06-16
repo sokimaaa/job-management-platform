@@ -1,0 +1,21 @@
+services:
+  postgres:
+    container_name: phoenix-job-deployment-postgres
+    restart: always
+    image: postgres:16-alpine
+    ports:
+      - "5432:5432"
+    command: ["postgres", "-c", "log_statement=all"]
+    environment:
+      POSTGRES_DB: ${JOB_DEPLOYMENT_POSTGRES_DB}
+      POSTGRES_USER: ${JOB_DEPLOYMENT_POSTGRES_USER}
+      POSTGRES_PASSWORD: ${JOB_DEPLOYMENT_POSTGRES_PASSWORD}
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${JOB_DEPLOYMENT_POSTGRES_USER} -d ${JOB_DEPLOYMENT_POSTGRES_DB}"
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10

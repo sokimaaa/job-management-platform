@@ -1,0 +1,21 @@
+services:
+  job-deployment-service:
+    container_name: phoenix-job-deployment-service
+    restart: unless-stopped
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${JOB_DEPLOYMENT_POSTGRES_DB}
+      POSTGRES_USER: ${JOB_DEPLOYMENT_POSTGRES_USER}
+      POSTGRES_PASSWORD: ${JOB_DEPLOYMENT_POSTGRES_PASSWORD}
+      JOB_SUBMIT_BASE_URL: http://host.docker.internal:8081
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
